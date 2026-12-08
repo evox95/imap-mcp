@@ -19,6 +19,9 @@ token="$(openssl rand -hex 32)"
 printf '%s' 'test-password' > "$work/imap_password"
 printf '%s\n' "$token" > "$work/mcp_auth_token"
 cp test/dovecot/certs/ca.crt "$work/ca.crt"
+# The container user (UID 1000) differs from the CI runner user: make the
+# throwaway test secrets readable to it. mktemp -d creates the directory with mode 700.
+chmod 755 "$work"
 chmod 644 "$work"/*
 node test/e2e/seed.mjs "$user" test/dovecot/certs/ca.crt
 
