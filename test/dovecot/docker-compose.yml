@@ -1,0 +1,17 @@
+# Throwaway IMAP server for integration tests. Synthetic data only.
+name: imap-mcp-test
+services:
+  dovecot:
+    image: dovecot/dovecot:2.4.5@sha256:6b9904b24238f93539a54e409a0b93afe19fe03775844102a17b45a79e2d4ff5
+    container_name: imap-mcp-test-dovecot
+    environment:
+      USER_PASSWORD: test-password
+    ports:
+      - '127.0.0.1:31143:31143'
+      - '127.0.0.1:31993:31993'
+    volumes:
+      - ./certs/server.crt:/etc/dovecot/ssl/tls.crt:ro
+      - ./certs/server.key:/etc/dovecot/ssl/tls.key:ro
+      - ./local.conf:/etc/dovecot/conf.d/zz-local.conf:ro
+    tmpfs:
+      - /srv/vmail:uid=1000,gid=1000

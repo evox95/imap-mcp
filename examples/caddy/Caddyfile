@@ -1,0 +1,23 @@
+# Example: publish imap-mcp over HTTPS with Caddy.
+# imap-mcp still requires its bearer token; Caddy adds TLS and an IP allowlist.
+# Replace mcp.example.com and the allowed networks. Set MCP_ALLOWED_HOSTS=mcp.example.com
+# on imap-mcp so it accepts the forwarded Host header.
+
+mcp.example.com {
+	@blocked not remote_ip 203.0.113.0/24 10.0.0.0/8
+	respond @blocked 403
+
+	handle /mcp {
+		reverse_proxy imap-mcp:3005
+	}
+	handle {
+		respond 404
+	}
+
+	log {
+		# Don't log request headers: they contain the bearer token.
+		format filter {
+			request>headers delete
+		}
+	}
+}

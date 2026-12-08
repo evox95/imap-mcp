@@ -1,0 +1,7 @@
+dist/
+node_modules/
+coverage/
+package-lock.json
+test/dovecot/certs/
+CHANGELOG.md
+CODE_OF_CONDUCT.md

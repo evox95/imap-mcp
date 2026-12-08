@@ -1,0 +1,23 @@
+name: Compatibility report
+description: Report how imap-mcp works with an IMAP server, mail client, or MCP client.
+labels: [compatibility]
+body:
+  - type: input
+    id: product
+    attributes:
+      label: Product and version
+      placeholder: Fastmail IMAP, Thunderbird 140, n8n 3.6, …
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options: [Works, Works with caveats, Doesn't work]
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What you tested and what you saw
+      description: For example search behavior, drafts folder detection, draft display in the mail client.

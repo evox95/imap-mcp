@@ -1,0 +1,17 @@
+# Local trial: builds the image from source and reads settings from ../../.env.
+#   cp .env.example .env   # fill in IMAP_* and MCP_AUTH_TOKEN
+#   docker compose -f examples/docker/compose.local.yaml up --build
+services:
+  imap-mcp:
+    build: ../..
+    image: imap-mcp:local
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: ../../.env
+    environment:
+      HOST: 0.0.0.0
+      MCP_ALLOWED_HOSTS: localhost,127.0.0.1
+    ports:
+      - '127.0.0.1:3005:3005'

@@ -1,0 +1,78 @@
+# imap-mcp behind agentgateway v1.8.1.
+#
+#   ./generate-secrets.sh        # creates secrets/ and .env (client keys are printed once)
+#   $EDITOR .env                 # set IMAP_HOST, IMAP_USER, MAIL_FROM_ADDRESS
+#   printf '%s' 'your-imap-password' > secrets/imap_password
+#   docker compose up -d
+#
+# Networks:
+#   internal  (no external access)  gateway <-> imap-mcp
+#   edge                            gateway only; carries the published port
+#   egress                          imap-mcp only; outbound to your IMAP server
+# Only the gateway is published, and only on 127.0.0.1. imap-mcp has no published port.
+name: imap-mcp-gateway
+
+services:
+  imap-mcp:
+    image: ghcr.io/evox95/imap-mcp:0.1.0
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: '1000:1000'
+    mem_limit: 256m
+    pids_limit: 100
+    environment:
+      IMAP_HOST: ${IMAP_HOST:?set IMAP_HOST in .env}
+      IMAP_PORT: ${IMAP_PORT:-993}
+      IMAP_TLS_MODE: ${IMAP_TLS_MODE:-implicit}
+      IMAP_USER: ${IMAP_USER:?set IMAP_USER in .env}
+      IMAP_PASSWORD_FILE: /run/secrets/imap_password
+      MCP_AUTH_TOKEN_FILE: /run/secrets/mcp_auth_token
+      MAIL_ACCESS_MODE: drafts # the gateway's /readonly route still filters out the draft tools
+      IMAP_ALLOWED_FOLDERS: ${IMAP_ALLOWED_FOLDERS:-INBOX}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?set MAIL_FROM_ADDRESS in .env}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
+      # The gateway sends "Host: imap-mcp:3005" to the backend.
+      MCP_ALLOWED_HOSTS: imap-mcp
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    secrets:
+      - imap_password
+      - mcp_auth_token
+    networks: [internal, egress]
+
+  agentgateway:
+    image: cr.agentgateway.dev/agentgateway:v1.8.1
+    restart: unless-stopped
+    command: ['-f', '/etc/agentgateway/config.yaml']
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 200
+    environment:
+      READONLY_KEY_HASH: ${READONLY_KEY_HASH:?run ./generate-secrets.sh}
+      DRAFTS_KEY_HASH: ${DRAFTS_KEY_HASH:?run ./generate-secrets.sh}
+    volumes:
+      - ./config.yaml:/etc/agentgateway/config.yaml:ro
+    secrets:
+      # The backend token, read by the gateway's backendAuth. Same file imap-mcp checks.
+      - source: mcp_auth_token
+        target: imap_mcp_token
+    ports:
+      - '127.0.0.1:3000:3000'
+    depends_on: [imap-mcp]
+    networks: [internal, edge]
+
+networks:
+  internal:
+    internal: true
+  edge: {}
+  egress: {}
+
+secrets:
+  imap_password:
+    file: ./secrets/imap_password
+  mcp_auth_token:
+    file: ./secrets/mcp_auth_token

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.evox95/imap-mcp",
+  "title": "IMAP mailbox (read and drafts)",
+  "description": "Search and read one IMAP mailbox, optionally save drafts. Never sends email.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/evox95/imap-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/evox95/imap-mcp",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/evox95/imap-mcp:0.1.0",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "--stdio" }],
+      "environmentVariables": [
+        { "name": "IMAP_HOST", "description": "IMAP server host name", "isRequired": true },
+        { "name": "IMAP_USER", "description": "IMAP login name", "isRequired": true },
+        {
+          "name": "IMAP_PASSWORD",
+          "description": "IMAP password or app password",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "IMAP_TLS_MODE",
+          "description": "implicit (IMAPS, default) or starttls",
+          "isRequired": false
+        },
+        { "name": "IMAP_PORT", "description": "IMAP port (default 993 or 143)", "isRequired": false },
+        {
+          "name": "IMAP_ALLOWED_FOLDERS",
+          "description": "Comma-separated folders the agent may read (default INBOX)",
+          "isRequired": false
+        },
+        { "name": "MAIL_ACCESS_MODE", "description": "readonly (default) or drafts", "isRequired": false },
+        {
+          "name": "MAIL_FROM_ADDRESS",
+          "description": "Sender address for drafts (required in drafts mode)",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

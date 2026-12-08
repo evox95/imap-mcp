@@ -1,0 +1,130 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Build, sign and publish
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: release
+    # One release at a time, so moving tags are updated in order.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+      # Keep every pending release instead of replacing it with the newest one.
+      queue: max
+    permissions:
+      contents: write # GitHub release
+      packages: write # GHCR push
+      id-token: write # build provenance attestation (OIDC)
+      attestations: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/imap-mcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check tag matches package.json and is on main
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != package.json $v"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "tag is not on main"; exit 1; }
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          flavor: latest=auto
+      # Pushed by digest only: no tag points at the image until the scans pass.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          sbom: true
+          provenance: mode=max
+      - name: Scan linux/amd64
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Scan linux/arm64
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Tag the scanned image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          # Moving tags (major.minor, latest) only advance: an older release that is
+          # re-run gets its exact version tag and nothing else.
+          # Newest stable release by SemVer precedence; build metadata (+...) is ignored.
+          newest="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(\+[0-9A-Za-z.-]+)?$' | sed 's/+.*//' | sort -V | tail -n 1)"
+          current="${GITHUB_REF_NAME%%+*}"
+          args=()
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            if [ "$newest" != "$current" ] && [ "${tag##*:}" != "$VERSION" ]; then continue; fi
+            args+=(-t "$tag")
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$IMAGE@$DIGEST"
+      - name: Export SBOM (SPDX) from the registry attestation
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SBOM_FORMAT: '{{ json (index .SBOM "linux/amd64").SPDX }}'
+        run: docker buildx imagetools inspect "$IMAGE@$DIGEST" --format "$SBOM_FORMAT" > imap-mcp-sbom.spdx.json
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          # Prints the CHANGELOG section of version v.
+          NOTES_AWK: '$0 ~ "^## \\[" v "\\]" {p=1; next} /^## \[/ {p=0} p'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" "$NOTES_AWK" CHANGELOG.md > notes.md
+          # shellcheck disable=SC2016 # literal Markdown backticks
+          printf '\n### Image\n\n```\nghcr.io/%s/imap-mcp:%s\nghcr.io/%s/imap-mcp@%s\n```\n' \
+            "$GITHUB_REPOSITORY_OWNER" "$version" "$GITHUB_REPOSITORY_OWNER" "$DIGEST" >> notes.md
+          prerelease=""
+          case "$version" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md \
+            --verify-tag $prerelease imap-mcp-sbom.spdx.json

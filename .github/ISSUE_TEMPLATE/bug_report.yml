@@ -1,0 +1,43 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems: don't file them here. Use the private report described in SECURITY.md.
+        Don't paste real email content, addresses, tokens, or passwords.
+  - type: input
+    id: version
+    attributes:
+      label: imap-mcp version
+      placeholder: 0.1.0 (image tag or digest)
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: IMAP server or provider
+      placeholder: Dovecot 2.4, Gmail, Microsoft 365, …
+  - type: input
+    id: client
+    attributes:
+      label: MCP client and version
+      placeholder: n8n 3.5.4, Claude Code 2.1.x, Codex 0.17x, agentgateway 1.8.x, …
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Tool name, arguments (redacted), configuration variables (without secret values).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: imap-mcp logs contain no message content, but check before pasting.
+      render: json

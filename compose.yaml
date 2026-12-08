@@ -1,0 +1,50 @@
+# imap-mcp — production Compose file.
+#
+#   1. Put the secrets into ./secrets/ (see README):
+#        mkdir -p secrets && chmod 700 secrets
+#        printf '%s' 'your-imap-password' > secrets/imap_password
+#        openssl rand -hex 32 > secrets/mcp_auth_token
+#   2. Set the IMAP settings below (or in a .env file).
+#   3. docker compose up -d
+#
+# The MCP endpoint is published on 127.0.0.1 only. Expose it to other machines
+# only through an authenticated reverse proxy or gateway with TLS.
+services:
+  imap-mcp:
+    image: ghcr.io/evox95/imap-mcp:0.1.0
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: '1000:1000'
+    mem_limit: 256m
+    pids_limit: 100
+    environment:
+      IMAP_HOST: ${IMAP_HOST:?set IMAP_HOST}
+      IMAP_PORT: ${IMAP_PORT:-993}
+      IMAP_TLS_MODE: ${IMAP_TLS_MODE:-implicit}
+      IMAP_USER: ${IMAP_USER:?set IMAP_USER}
+      IMAP_PASSWORD_FILE: /run/secrets/imap_password
+      MCP_AUTH_TOKEN_FILE: /run/secrets/mcp_auth_token
+      MAIL_ACCESS_MODE: ${MAIL_ACCESS_MODE:-readonly}
+      IMAP_ALLOWED_FOLDERS: ${IMAP_ALLOWED_FOLDERS:-INBOX}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-}
+      MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-localhost,127.0.0.1,imap-mcp}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    secrets:
+      - imap_password
+      - mcp_auth_token
+    ports:
+      - '127.0.0.1:3005:3005'
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
+secrets:
+  imap_password:
+    file: ./secrets/imap_password
+  mcp_auth_token:
+    file: ./secrets/mcp_auth_token

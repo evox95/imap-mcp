@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+#
+# agentgateway v1.8.1 in front of imap-mcp: one listener, two routes with their own
+# client keys and tool filters. Validate with:
+#   agentgateway --validate-only -f config.yaml
+#
+# $READONLY_KEY_HASH and $DRAFTS_KEY_HASH are expanded from the environment when the
+# file is loaded (see compose.yaml / .env.example). They are SHA-256 digests of the
+# client keys, so no client key is stored in this file.
+gateways:
+  default:
+    port: 3000
+
+routes:
+  # Agents that may only read mail.
+  - name: imap-readonly
+    gateways: [default]
+    matches:
+      - path:
+          exact: /readonly/mcp
+    policies:
+      apiKey:
+        mode: strict
+        keys:
+          - keyHash: '$READONLY_KEY_HASH'
+      mcpAuthorization:
+        rules:
+          - allow: 'mcp.tool.name in ["mail_list_folders", "mail_list_recent", "mail_search", "mail_read", "mail_count_unread"]'
+    backends:
+      - mcp:
+          targets:
+            - name: imap
+              mcp:
+                host: http://imap-mcp:3005/mcp
+              policies:
+                backendAuth:
+                  key:
+                    value:
+                      file: /run/secrets/imap_mcp_token
+
+  # Agents that may also save drafts (never send: imap-mcp has no send tool).
+  - name: imap-drafts
+    gateways: [default]
+    matches:
+      - path:
+          exact: /drafts/mcp
+    policies:
+      apiKey:
+        mode: strict
+        keys:
+          - keyHash: '$DRAFTS_KEY_HASH'
+      mcpAuthorization:
+        rules:
+          - allow: 'mcp.tool.name in ["mail_list_folders", "mail_list_recent", "mail_search", "mail_read", "mail_count_unread", "mail_create_draft", "mail_reply_draft"]'
+    backends:
+      - mcp:
+          targets:
+            - name: imap
+              mcp:
+                host: http://imap-mcp:3005/mcp
+              policies:
+                backendAuth:
+                  key:
+                    value:
+                      file: /run/secrets/imap_mcp_token

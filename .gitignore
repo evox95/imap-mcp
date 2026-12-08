@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+secrets/
+test/dovecot/certs/
+.DS_Store
+.vitest/
+.playwright-mcp/
