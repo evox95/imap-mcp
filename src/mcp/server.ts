@@ -7,6 +7,7 @@ import { ToolError } from '../errors.js';
 import { ambiguous, type DraftProgress } from '../mail/drafts.js';
 import { wireSize } from '../mail/reader.js';
 import { VERSION } from '../version.js';
+import type { Mailbox } from '../imap/mailbox.js';
 import * as out from './schemas.js';
 
 const UNTRUSTED =
@@ -46,10 +47,12 @@ const folderInput = z
  * Builds an MCP server exposing the tools allowed by the configuration.
  * In stateless HTTP mode one instance is built per request; it is cheap.
  */
-export function createMcpServer(app: App, requestId: string): McpServer {
+export function createMcpServer(app: App, requestId: string, mailbox: Mailbox): McpServer {
   const { config, logger } = app;
   const limits = config.limits;
   const enabled = new Set<ToolName>(config.mcp.allowedTools);
+  // Request mode binds cursors to the mailbox; config mode keeps the previous cursor format.
+  const cursorScope = app.configuredMailbox ? '' : mailbox.id;
   const server = new McpServer(
     { name: 'imap-mcp', version: VERSION },
     {
@@ -82,6 +85,7 @@ export function createMcpServer(app: App, requestId: string): McpServer {
       }
       logger.info('tool call', {
         request_id: requestId,
+        account: mailbox.id,
         tool,
         status: 'ok',
         duration_ms: Date.now() - started,
@@ -96,6 +100,7 @@ export function createMcpServer(app: App, requestId: string): McpServer {
       const e = err instanceof ToolError ? err : new ToolError('INTERNAL', 'An unexpected error occurred.');
       logger[e.code === 'INTERNAL' ? 'error' : 'warn']('tool call', {
         request_id: requestId,
+        account: mailbox.id,
         tool,
         status: 'error',
         error_code: e.code,
@@ -150,7 +155,7 @@ export function createMcpServer(app: App, requestId: string): McpServer {
     () =>
       run(
         'mail_list_folders',
-        async () => ({ folders: await app.withImap((c) => app.reader.listFolders(c)) }),
+        async () => ({ folders: await app.withImap(mailbox, (c) => app.reader.listFolders(c)) }),
         (r) => (r as { folders: unknown[] }).folders.length,
       ),
   );
@@ -186,7 +191,7 @@ export function createMcpServer(app: App, requestId: string): McpServer {
     (args) =>
       run(
         'mail_list_recent',
-        () => app.withImap((c) => app.reader.listRecent(c, args)),
+        () => app.withImap(mailbox, (c) => app.reader.listRecent(c, args, cursorScope)),
         (r) => (r as { messages: unknown[] }).messages.length,
       ),
   );
@@ -232,7 +237,7 @@ export function createMcpServer(app: App, requestId: string): McpServer {
     (args) =>
       run(
         'mail_search',
-        () => app.withImap((c) => app.reader.search(c, args)),
+        () => app.withImap(mailbox, (c) => app.reader.search(c, args, cursorScope)),
         (r) => (r as { messages: unknown[] }).messages.length,
       ),
   );
@@ -253,7 +258,7 @@ export function createMcpServer(app: App, requestId: string): McpServer {
     },
     (args) =>
       run('mail_read', () =>
-        app.withImap((c) =>
+        app.withImap(mailbox, (c) =>
           app.reader.read(c, { folder: args.folder, uid: args.uid, uidvalidity: String(args.uidvalidity) }),
         ),
       ),
@@ -268,7 +273,8 @@ export function createMcpServer(app: App, requestId: string): McpServer {
       outputSchema: out.unreadCount,
       annotations: META_ANNOTATIONS,
     },
-    (args) => run('mail_count_unread', () => app.withImap((c) => app.reader.countUnread(c, args.folder))),
+    (args) =>
+      run('mail_count_unread', () => app.withImap(mailbox, (c) => app.reader.countUnread(c, args.folder))),
   );
 
   const draftRun = (
@@ -325,7 +331,7 @@ export function createMcpServer(app: App, requestId: string): McpServer {
     },
     (args) =>
       draftRun('mail_create_draft', args.idempotency_key !== undefined, (p) =>
-        app.withImap((c) => app.drafts.createDraft(c, args, p)),
+        app.withImap(mailbox, (c) => app.drafts.createDraft(c, mailbox, args, p)),
       ),
   );
 
@@ -362,8 +368,13 @@ export function createMcpServer(app: App, requestId: string): McpServer {
     },
     (args) =>
       draftRun('mail_reply_draft', args.idempotency_key !== undefined, (p) =>
-        app.withImap((c) =>
-          app.drafts.replyDraft(c, { ...args, source_uidvalidity: String(args.source_uidvalidity) }, p),
+        app.withImap(mailbox, (c) =>
+          app.drafts.replyDraft(
+            c,
+            mailbox,
+            { ...args, source_uidvalidity: String(args.source_uidvalidity) },
+            p,
+          ),
         ),
       ),
   );

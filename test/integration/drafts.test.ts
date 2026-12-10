@@ -422,8 +422,8 @@ describe('draft result after a stalled cleanup', () => {
     // like a LOGOUT that hangs. The request deadline fires after APPEND succeeded.
     const s = await startServer(
       draftsEnv(user, { REQUEST_TIMEOUT_MS: '1500' }),
-      (real) => (signal, fn) =>
-        real(signal, async (c) => {
+      (real) => (signal, mailbox, fn) =>
+        real(signal, mailbox, async (c) => {
           const r = await fn(c);
           await new Promise((res) => signal.addEventListener('abort', res, { once: true }));
           return r;
@@ -521,13 +521,17 @@ describe('readonly mode', () => {
 
   it('refuses writes in the service layer even when called directly', async () => {
     await expect(
-      server.app.withImap((c) =>
-        server.app.drafts.createDraft(c, { to: ['a@example.test'], subject: 's', body_text: 'b' }),
+      server.app.withImap(server.app.configuredMailbox!, (c) =>
+        server.app.drafts.createDraft(c, server.app.configuredMailbox!, {
+          to: ['a@example.test'],
+          subject: 's',
+          body_text: 'b',
+        }),
       ),
     ).rejects.toMatchObject({ code: 'DRAFTS_DISABLED' });
     await expect(
-      server.app.withImap((c) =>
-        server.app.drafts.replyDraft(c, {
+      server.app.withImap(server.app.configuredMailbox!, (c) =>
+        server.app.drafts.replyDraft(c, server.app.configuredMailbox!, {
           source_folder: 'INBOX',
           source_uid: inbox.uids.plain!,
           source_uidvalidity: inbox.uidValidity,

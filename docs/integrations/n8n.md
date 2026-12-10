@@ -41,6 +41,8 @@ To put agentgateway in front, with per-agent keys and tool filters, see [agentga
 
 ## 2. Create the credential
 
+To manage the mailbox password in n8n instead of on the server, use request mode with a **Multiple Headers Auth** credential: see [request-credentials.md](../request-credentials.md).
+
 Credentials, Create credential, **Bearer Auth**, name it `imap-mcp token`. Bearer Token: the token from your `secrets/mcp_auth_token` file (or a client key when you use the gateway). Use a dedicated token for n8n so you can rotate it on its own.
 
 ## 3. Add the MCP Client Tool to an AI Agent

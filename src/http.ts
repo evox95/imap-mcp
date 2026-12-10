@@ -6,6 +6,7 @@ import {
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import type { App } from './app.js';
+import { mailboxFromHeaders, MailboxHeaderError, type Mailbox } from './imap/mailbox.js';
 import { createMcpServer } from './mcp/server.js';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
@@ -113,7 +114,21 @@ export function createHttpApp(app: App): express.Express {
       return;
     }
     const requestId = res.locals.requestId as string;
-    const server = createMcpServer(app, requestId);
+    let mailbox: Mailbox;
+    if (app.configuredMailbox) {
+      mailbox = app.configuredMailbox;
+    } else {
+      try {
+        // Header checks only; DNS happens later inside the request limits.
+        mailbox = mailboxFromHeaders(config, req.headersDistinct);
+      } catch (err) {
+        if (!(err instanceof MailboxHeaderError)) throw err;
+        logger.warn('mailbox headers rejected', { request_id: requestId, http_status: err.status });
+        jsonRpcError(res, err.status, -32000, err.message);
+        return;
+      }
+    }
+    const server = createMcpServer(app, requestId, mailbox);
     // Stateless: a new transport per request, no session IDs, JSON responses.
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

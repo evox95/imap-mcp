@@ -23,6 +23,7 @@ Agents that triage, summarize, or answer email need mailbox access. Handing them
 - MIME parsing of plain text, HTML-only, multipart, and legacy charsets. HTML is converted to text; nothing remote is ever loaded.
 - Reply drafts with correct recipients, `Re:` subject, `In-Reply-To`, and `References`.
 - Idempotent draft creation that survives restarts, with no database.
+- Optional request mode: one instance serves many mailboxes, with credentials kept in n8n or a gateway instead of on the server.
 - Bearer-token authentication, Origin and Host validation, folder and tool allowlists.
 - Concurrency, queue, timeout, size, and rate limits. Structured JSON logs without message content.
 - Docker image for `linux/amd64` and `linux/arm64`. Runs as non-root with a read-only root filesystem. Measured at about 50 MiB of memory when idle and under 100 MiB after reading a 4.7 MB message.
@@ -127,40 +128,44 @@ Ready-to-import n8n workflows for these are in [examples/n8n](examples/n8n).
 
 Configure the server with environment variables. Secrets can also be read from files: set `IMAP_PASSWORD_FILE` or `MCP_AUTH_TOKEN_FILE` instead of the variable. If both the variable and its `_FILE` variant are set, the server refuses to start, so there is no hidden precedence. Invalid configuration stops the server with a message that names the variable but never prints its value. A commented template is in [.env.example](.env.example).
 
-| Variable                   | Default                              | Description                                                                                                             |
-| -------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `IMAP_HOST`                | required                             | IMAP server host name.                                                                                                  |
-| `IMAP_TLS_MODE`            | `implicit`                           | `implicit` (IMAPS) or `starttls` (upgrade required; cleartext is never used).                                           |
-| `IMAP_PORT`                | `993` / `143`                        | Depends on `IMAP_TLS_MODE`.                                                                                             |
-| `IMAP_USER`                | required                             | Login name.                                                                                                             |
-| `IMAP_PASSWORD` / `_FILE`  | required                             | Password or app password.                                                                                               |
-| `IMAP_TLS_CA_FILE`         | none                                 | PEM file with a private CA to trust. Certificate verification can't be turned off.                                      |
-| `IMAP_TLS_SERVERNAME`      | none                                 | TLS server name when `IMAP_HOST` is an IP address.                                                                      |
-| `MAIL_ACCESS_MODE`         | `readonly`                           | `readonly` or `drafts`.                                                                                                 |
-| `IMAP_ALLOWED_FOLDERS`     | `INBOX`                              | Comma-separated folder paths exactly as the server lists them (only INBOX is case-insensitive), or `*` for all folders. |
-| `IMAP_DRAFTS_FOLDER`       | SPECIAL-USE `\Drafts`                | Folder for drafts. Must exist. Can't be INBOX.                                                                          |
-| `MAIL_FROM_ADDRESS`        | none                                 | Sender of drafts. Required in `drafts` mode.                                                                            |
-| `MAIL_FROM_NAME`           | none                                 | Sender display name.                                                                                                    |
-| `MAIL_SENDER_ALIASES`      | none                                 | Other addresses of this mailbox, excluded from reply-all.                                                               |
-| `MCP_AUTH_TOKEN` / `_FILE` | required for HTTP                    | Bearer token, at least 32 printable characters.                                                                         |
-| `MCP_ALLOWED_ORIGINS`      | none                                 | Browser origins allowed to call `/mcp`. A request with any other `Origin` gets 403.                                     |
-| `MCP_ALLOWED_HOSTS`        | `localhost`, `127.0.0.1`, `[::1]`    | Accepted `Host` header values for `/mcp` (DNS rebinding protection). Other host names get 403. `*` turns the check off. |
-| `MCP_ALLOWED_TOOLS`        | all tools of the mode                | Comma-separated subset of tools for this instance.                                                                      |
-| `DEFAULT_SEARCH_RESULTS`   | `20`                                 | Default `limit` for list and search.                                                                                    |
-| `MAX_SEARCH_RESULTS`       | `100`                                | Maximum `limit`.                                                                                                        |
-| `MAX_MESSAGE_BYTES`        | `5242880`                            | Largest message fetched. Larger messages are fetched partially and marked truncated.                                    |
-| `MAX_MESSAGE_BODY_LENGTH`  | `50000`                              | Maximum characters of body text returned.                                                                               |
-| `MAX_RESPONSE_BYTES`       | `1048576`                            | Upper bound of one tool response.                                                                                       |
-| `MAX_CONCURRENT_REQUESTS`  | `3`                                  | Parallel IMAP operations, which is also the maximum number of IMAP connections.                                         |
-| `MAX_QUEUED_REQUESTS`      | `20`                                 | Waiting operations before new ones fail with `BUSY`.                                                                    |
-| `CONNECTION_TIMEOUT_MS`    | `10000`                              | TCP, TLS, and greeting timeout.                                                                                         |
-| `REQUEST_TIMEOUT_MS`       | `30000`                              | Deadline per operation, queue wait included.                                                                            |
-| `MAX_DRAFTS_PER_HOUR`      | `20`                                 | Drafts per rolling hour. The counter is in memory and resets on restart.                                                |
-| `MAX_DRAFT_BODY_LENGTH`    | `50000`                              | Maximum draft body characters.                                                                                          |
-| `MAX_DRAFT_RECIPIENTS`     | `10`                                 | Maximum To + Cc + Bcc per draft.                                                                                        |
-| `HOST`                     | `127.0.0.1` (`0.0.0.0` in the image) | Listen address.                                                                                                         |
-| `PORT`                     | `3005`                               | Listen port.                                                                                                            |
-| `LOG_LEVEL`                | `info`                               | `debug`, `info`, `warn`, or `error`.                                                                                    |
+| Variable                       | Default                              | Description                                                                                                                                             |
+| ------------------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `IMAP_CREDENTIALS_SOURCE`      | `config`                             | `config`: one mailbox from this configuration. `request`: the mailbox comes in request headers; see [request credentials](docs/request-credentials.md). |
+| `IMAP_HOST`                    | required                             | IMAP server host name.                                                                                                                                  |
+| `IMAP_TLS_MODE`                | `implicit`                           | `implicit` (IMAPS) or `starttls` (upgrade required; cleartext is never used).                                                                           |
+| `IMAP_PORT`                    | `993` / `143`                        | Depends on `IMAP_TLS_MODE`.                                                                                                                             |
+| `IMAP_USER`                    | required (config mode)               | Login name.                                                                                                                                             |
+| `IMAP_PASSWORD` / `_FILE`      | required (config mode)               | Password or app password.                                                                                                                               |
+| `IMAP_TLS_CA_FILE`             | none                                 | PEM file with a private CA to trust. Certificate verification can't be turned off.                                                                      |
+| `IMAP_TLS_SERVERNAME`          | none                                 | TLS server name when `IMAP_HOST` is an IP address.                                                                                                      |
+| `IMAP_ALLOWED_HOSTS`           | none                                 | Request mode, required: host names or `*.domain` patterns a request may name.                                                                           |
+| `IMAP_ALLOWED_PORTS`           | `993,143`                            | Request mode: ports a request may name.                                                                                                                 |
+| `IMAP_ALLOW_PRIVATE_ADDRESSES` | `false`                              | Request mode: allow hosts that resolve to private or local addresses.                                                                                   |
+| `MAIL_ACCESS_MODE`             | `readonly`                           | `readonly` or `drafts`.                                                                                                                                 |
+| `IMAP_ALLOWED_FOLDERS`         | `INBOX`                              | Comma-separated folder paths exactly as the server lists them (only INBOX is case-insensitive), or `*` for all folders.                                 |
+| `IMAP_DRAFTS_FOLDER`           | SPECIAL-USE `\Drafts`                | Folder for drafts. Must exist. Can't be INBOX.                                                                                                          |
+| `MAIL_FROM_ADDRESS`            | none                                 | Sender of drafts. Required in `drafts` mode.                                                                                                            |
+| `MAIL_FROM_NAME`               | none                                 | Sender display name.                                                                                                                                    |
+| `MAIL_SENDER_ALIASES`          | none                                 | Other addresses of this mailbox, excluded from reply-all.                                                                                               |
+| `MCP_AUTH_TOKEN` / `_FILE`     | required for HTTP                    | Bearer token, at least 32 printable characters.                                                                                                         |
+| `MCP_ALLOWED_ORIGINS`          | none                                 | Browser origins allowed to call `/mcp`. A request with any other `Origin` gets 403.                                                                     |
+| `MCP_ALLOWED_HOSTS`            | `localhost`, `127.0.0.1`, `[::1]`    | Accepted `Host` header values for `/mcp` (DNS rebinding protection). Other host names get 403. `*` turns the check off.                                 |
+| `MCP_ALLOWED_TOOLS`            | all tools of the mode                | Comma-separated subset of tools for this instance.                                                                                                      |
+| `DEFAULT_SEARCH_RESULTS`       | `20`                                 | Default `limit` for list and search.                                                                                                                    |
+| `MAX_SEARCH_RESULTS`           | `100`                                | Maximum `limit`.                                                                                                                                        |
+| `MAX_MESSAGE_BYTES`            | `5242880`                            | Largest message fetched. Larger messages are fetched partially and marked truncated.                                                                    |
+| `MAX_MESSAGE_BODY_LENGTH`      | `50000`                              | Maximum characters of body text returned.                                                                                                               |
+| `MAX_RESPONSE_BYTES`           | `1048576`                            | Upper bound of one tool response.                                                                                                                       |
+| `MAX_CONCURRENT_REQUESTS`      | `3`                                  | Parallel IMAP operations, which is also the maximum number of IMAP connections.                                                                         |
+| `MAX_QUEUED_REQUESTS`          | `20`                                 | Waiting operations before new ones fail with `BUSY`.                                                                                                    |
+| `CONNECTION_TIMEOUT_MS`        | `10000`                              | TCP, TLS, and greeting timeout.                                                                                                                         |
+| `REQUEST_TIMEOUT_MS`           | `30000`                              | Deadline per operation, queue wait included.                                                                                                            |
+| `MAX_DRAFTS_PER_HOUR`          | `20`                                 | Drafts per rolling hour. The counter is in memory and resets on restart.                                                                                |
+| `MAX_DRAFT_BODY_LENGTH`        | `50000`                              | Maximum draft body characters.                                                                                                                          |
+| `MAX_DRAFT_RECIPIENTS`         | `10`                                 | Maximum To + Cc + Bcc per draft.                                                                                                                        |
+| `HOST`                         | `127.0.0.1` (`0.0.0.0` in the image) | Listen address.                                                                                                                                         |
+| `PORT`                         | `3005`                               | Listen port.                                                                                                                                            |
+| `LOG_LEVEL`                    | `info`                               | `debug`, `info`, `warn`, or `error`.                                                                                                                    |
 
 ## Integrations
 
@@ -172,6 +177,10 @@ Configure the server with environment variables. Secrets can also be read from f
 | agentgateway                                                           | [docs/integrations/agentgateway.md](docs/integrations/agentgateway.md) |
 | MCP Inspector                                                          | [docs/integrations/inspector.md](docs/integrations/inspector.md)       |
 | Caddy reverse proxy                                                    | [docs/integrations/caddy.md](docs/integrations/caddy.md)               |
+
+### Mailboxes from n8n or a gateway (request mode)
+
+With `IMAP_CREDENTIALS_SOURCE=request`, one instance serves many mailboxes. n8n (a **Multiple Headers Auth** credential) or agentgateway (route headers) sends `X-IMAP-Host`, `X-IMAP-User`, and `X-IMAP-Password` with each request, and the hosts are limited by `IMAP_ALLOWED_HOSTS`. Passwords are then managed in n8n or the gateway, not on the server. This also means that anyone who can use the n8n credential can read the password. Read [docs/request-credentials.md](docs/request-credentials.md) before you choose it.
 
 ### stdio transport
 
@@ -196,7 +205,7 @@ Read the [threat model](docs/threat-model.md) for the risks that remain. To repo
 
 ## Limitations
 
-- One mailbox per instance. Run one container per mailbox.
+- In config mode, one mailbox per instance: run one container per mailbox, or use request mode.
 - Search behavior depends on the IMAP server. Matching rules, charset support, and full-text indexing differ; see [docs/search.md](docs/search.md). `has_attachments` is derived from the message structure and filtered after the IMAP search.
 - No attachment download, draft editing, flag changes, sending, or OAuth2 for IMAP in v0.1.0.
 - Servers without UIDPLUS don't return a UID for new drafts, so `uid` is `null`.

@@ -21,7 +21,7 @@ In scope:
 - Streamable HTTP transport (stateless, JSON responses) at `/mcp` with a
   mandatory bearer token. Optional stdio transport (`--stdio`).
 - `/health` (liveness) and `/ready` (cached IMAP login check).
-- One mailbox per process/container.
+- One mailbox per process/container in config mode; any number in request mode.
 - Docker image (amd64 + arm64), Compose files, CI and release workflows.
 
 Out of scope (see README "Roadmap"): sending mail, SMTP, attachments download,
@@ -50,6 +50,7 @@ Source layout (`src/`):
 | `limiter.ts`      | Semaphore with bounded queue and per-operation deadline.                            |
 | `ratelimit.ts`    | Sliding-window limit for draft creation.                                            |
 | `imap/session.ts` | One short-lived ImapFlow connection per operation; forced close on timeout.         |
+| `imap/mailbox.ts` | Mailbox from configuration or request headers; host allowlist and address checks.   |
 | `imap/folders.ts` | LIST, allowlist resolution, Drafts detection.                                       |
 | `mail/cursor.ts`  | Opaque pagination cursors bound to folder + UIDVALIDITY + query.                    |
 | `mail/summary.ts` | Envelope/BODYSTRUCTURE → message summary.                                           |
@@ -111,12 +112,19 @@ Source layout (`src/`):
     field and wrapped with explicit `untrusted` metadata; tool descriptions
     warn about indirect prompt injection.
 
+11. **Mailbox per request (optional).** `IMAP_CREDENTIALS_SOURCE=request` builds
+    the mailbox from `X-IMAP-*` headers on each request (`imap/mailbox.ts`),
+    after host, port, and address checks. Services receive the mailbox as a
+    parameter; nothing about it outlives the request. Details and risks:
+    [request-credentials.md](request-credentials.md) and
+    [specs/2026-12-10-request-credentials.md](specs/2026-12-10-request-credentials.md).
+
 ## Error codes
 
 `INVALID_ARGUMENT`, `FOLDER_NOT_ALLOWED`, `FOLDER_NOT_FOUND`,
 `MESSAGE_NOT_FOUND`, `UIDVALIDITY_MISMATCH`, `CURSOR_INVALID`,
 `DRAFTS_FOLDER_UNAVAILABLE`, `DRAFTS_DISABLED`, `RATE_LIMITED`, `BUSY`,
-`TIMEOUT`, `IMAP_AUTH_FAILED`, `IMAP_UNAVAILABLE`, `IMAP_ERROR`,
+`TIMEOUT`, `IMAP_AUTH_FAILED`, `IMAP_UNAVAILABLE`, `IMAP_HOST_NOT_ALLOWED`, `IMAP_ERROR`,
 `AMBIGUOUS_RESULT`, `IDEMPOTENCY_CONFLICT`, `RESPONSE_TOO_LARGE`, `INTERNAL`.
 
 ## Known compatibility risks

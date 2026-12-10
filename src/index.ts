@@ -50,7 +50,8 @@ function main(): void {
   process.on('unhandledRejection', () => logger.error('unhandled rejection'));
 
   if (config.server.transport === 'stdio') {
-    const server = createMcpServer(app, 'stdio');
+    // stdio always uses the configured mailbox (request mode is rejected at startup).
+    const server = createMcpServer(app, 'stdio', app.configuredMailbox!);
     process.stdin.on('end', () => stop('stdin closed'));
     server
       .connect(new StdioServerTransport())

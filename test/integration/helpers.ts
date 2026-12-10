@@ -147,10 +147,14 @@ export async function startServer(
   };
 }
 
-export async function connectClient(url: string, token = TOKEN): Promise<Client> {
+export async function connectClient(
+  url: string,
+  token = TOKEN,
+  extraHeaders: Record<string, string> = {},
+): Promise<Client> {
   const client = new Client({ name: 'imap-mcp-tests', version: '0.0.0' });
   const transport = new StreamableHTTPClientTransport(new URL(url), {
-    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    requestInit: { headers: { Authorization: `Bearer ${token}`, ...extraHeaders } },
   });
   await client.connect(transport);
   return client;

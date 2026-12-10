@@ -3,7 +3,8 @@ import type { ImapFlow } from 'imapflow';
 import type { Config } from '../config.js';
 import { ToolError } from '../errors.js';
 import { isInbox, resolveDraftsFolder } from '../imap/folders.js';
-import type { SlidingWindowLimit } from '../ratelimit.js';
+import type { DraftRateLimits } from '../ratelimit.js';
+import type { Mailbox } from '../imap/mailbox.js';
 import { dedupe, normalizeAddress, parseRecipient, replyRecipients, type Recipient } from './address.js';
 import { MAX_ADDRESSES } from './summary.js';
 import { buildDraft, messageIdDomain, quoteBody, replyReferences, replySubject } from './compose.js';
@@ -67,33 +68,20 @@ const BODY_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
  */
 export class DraftService {
   private readonly inFlight = new Set<string>();
-  private readonly self: Set<string>;
-  private readonly from: Recipient;
 
   constructor(
     private readonly config: Config,
     private readonly reader: MailReader,
-    private readonly rateLimit: SlidingWindowLimit,
-  ) {
-    const fromAddress = config.mail.fromAddress;
-    this.from = { name: config.mail.fromName ?? null, address: fromAddress ?? 'invalid@invalid.invalid' };
-    this.self = new Set(
-      [
-        fromAddress,
-        ...config.mail.senderAliases,
-        config.imap.user.includes('@') ? config.imap.user : undefined,
-      ]
-        .filter((a): a is string => a !== undefined)
-        .map(normalizeAddress),
-    );
-  }
+    private readonly rateLimits: DraftRateLimits,
+  ) {}
 
   async createDraft(
     client: ImapFlow,
+    mailbox: Mailbox,
     args: CreateDraftArgs,
     progress: DraftProgress = { state: 'preparing' },
   ): Promise<DraftResult> {
-    this.requireEnabled();
+    const from = this.requireEnabled(mailbox);
     const to = dedupe(args.to.map(parseRecipient));
     const cc = dedupe(
       (args.cc ?? []).map(parseRecipient),
@@ -107,17 +95,23 @@ export class DraftService {
     this.checkRecipientCount(to.length + cc.length + bcc.length);
     const subject = this.subject(args.subject);
     const text = this.body(args.body_text);
-    return this.withKey(client, args.idempotency_key, ['new', to, cc, bcc, subject, text], (ctx) =>
-      this.save(client, ctx, { to, cc, bcc, subject, text, warnings: [] }, progress),
+    return this.withKey(
+      client,
+      mailbox,
+      from,
+      args.idempotency_key,
+      ['new', to, cc, bcc, subject, text],
+      (ctx) => this.save(client, mailbox, from, ctx, { to, cc, bcc, subject, text, warnings: [] }, progress),
     );
   }
 
   async replyDraft(
     client: ImapFlow,
+    mailbox: Mailbox,
     args: ReplyDraftArgs,
     progress: DraftProgress = { state: 'preparing' },
   ): Promise<DraftResult> {
-    this.requireEnabled();
+    const from = this.requireEnabled(mailbox);
     const body = this.body(args.body_text);
     // The key is checked before the source is loaded, so a retry still finds its
     // draft after the source message was moved or deleted.
@@ -131,7 +125,7 @@ export class DraftService {
       args.reply_all === true,
       args.include_quote === true,
     ];
-    return this.withKey(client, args.idempotency_key, request, async (ctx) => {
+    return this.withKey(client, mailbox, from, args.idempotency_key, request, async (ctx) => {
       const source = await this.reader.loadReplySource(
         client,
         { folder: args.source_folder, uid: args.source_uid, uidvalidity: args.source_uidvalidity },
@@ -141,7 +135,7 @@ export class DraftService {
         // The source lists more recipients than are parsed; reply-all would silently drop some.
         throw new ToolError('INVALID_ARGUMENT', 'The source message has too many recipients for reply_all.');
       }
-      const { to, cc, warnings } = replyRecipients(source, this.self, args.reply_all === true);
+      const { to, cc, warnings } = replyRecipients(source, mailbox.self, args.reply_all === true);
       if (to.length === 0) {
         throw new ToolError('INVALID_ARGUMENT', 'The source message has no usable reply address.');
       }
@@ -167,6 +161,8 @@ export class DraftService {
       if (text.length > this.config.limits.maxDraftBodyLength) text = body;
       return this.save(
         client,
+        mailbox,
+        from,
         ctx,
         {
           to,
@@ -191,13 +187,15 @@ export class DraftService {
    */
   private async withKey(
     client: ImapFlow,
+    mailbox: Mailbox,
+    from: Recipient,
     rawKey: string | undefined,
     request: unknown[],
     create: (ctx: KeyContext) => Promise<DraftResult>,
   ): Promise<DraftResult> {
     const key = rawKey === undefined ? undefined : idempotencyKey(rawKey);
-    const folder = await resolveDraftsFolder(client, this.config.mail.draftsFolder);
-    const domain = messageIdDomain(this.from.address);
+    const folder = await resolveDraftsFolder(client, mailbox.draftsFolder);
+    const domain = messageIdDomain(from.address);
     if (key === undefined) {
       return create({
         folder,
@@ -206,14 +204,16 @@ export class DraftService {
       });
     }
     const keyHash = createHash('sha256')
-      .update(`imap-mcp:v1\u0000${this.config.imap.user}\u0000${key}`)
+      .update(`imap-mcp:v1\u0000${mailbox.user}\u0000${key}`)
       .digest('hex')
       .slice(0, 24);
     const fingerprint = createHash('sha256').update(JSON.stringify(request)).digest('hex').slice(0, 16);
-    if (this.inFlight.has(keyHash)) {
+    // The lock is per mailbox; the stored key format stays the same as in config mode.
+    const lockKey = `${mailbox.id}:${keyHash}`;
+    if (this.inFlight.has(lockKey)) {
       throw new ToolError('BUSY', 'A request with the same idempotency_key is still in progress.', true);
     }
-    this.inFlight.add(keyHash);
+    this.inFlight.add(lockKey);
     try {
       const existing = await findByKey(client, folder, keyHash);
       if (existing) {
@@ -243,12 +243,14 @@ export class DraftService {
         hasKey: true,
       });
     } finally {
-      this.inFlight.delete(keyHash);
+      this.inFlight.delete(lockKey);
     }
   }
 
   private async save(
     client: ImapFlow,
+    mailbox: Mailbox,
+    from: Recipient,
     ctx: KeyContext,
     d: {
       to: Recipient[];
@@ -263,7 +265,7 @@ export class DraftService {
     progress: DraftProgress,
   ): Promise<DraftResult> {
     const raw = await buildDraft({
-      from: this.from,
+      from,
       to: d.to,
       cc: d.cc,
       bcc: d.bcc,
@@ -277,7 +279,7 @@ export class DraftService {
       throw new ToolError('INVALID_ARGUMENT', 'The draft exceeds MAX_MESSAGE_BYTES.');
     }
     // Counted only when an APPEND is actually attempted.
-    const release = this.rateLimit.take();
+    const release = this.rateLimits.take(mailbox.id);
 
     // From here on, a failure may leave the draft saved or not. APPEND is
     // never retried here; the error tells the client how to recover.
@@ -318,14 +320,21 @@ export class DraftService {
     return progress.result;
   }
 
-  private requireEnabled(): void {
-    // Enforced here as well as by tool registration: readonly mode never writes.
-    if (this.config.mail.accessMode !== 'drafts' || !this.config.mail.fromAddress) {
+  /** Enforced here as well as by tool registration: readonly mode never writes. Returns the sender. */
+  private requireEnabled(mailbox: Mailbox): Recipient {
+    if (this.config.mail.accessMode !== 'drafts') {
       throw new ToolError(
         'DRAFTS_DISABLED',
         'Draft creation is disabled on this server (MAIL_ACCESS_MODE=readonly).',
       );
     }
+    if (!mailbox.from) {
+      throw new ToolError(
+        'DRAFTS_DISABLED',
+        'Drafts need a sender address: the IMAP login of this mailbox is not an email address.',
+      );
+    }
+    return mailbox.from;
   }
 
   private checkRecipientCount(n: number): void {

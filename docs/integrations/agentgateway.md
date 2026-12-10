@@ -149,6 +149,10 @@ Joining `edge` and not `internal` keeps n8n away from imap-mcp itself: its only 
 
 In the n8n credential (Bearer Auth) use the client key, not the backend token. Use the endpoint `http://agentgateway:3000/readonly/mcp` for the summary and search workflows and `http://agentgateway:3000/drafts/mcp` for the draft workflows. The example workflows in [examples/n8n](../../examples/n8n/README.md) were run through both routes with v1.8.1. Use one credential per route, so a read-only workflow never holds the drafts key.
 
+## One gateway route per mailbox
+
+In request mode, a route can also carry the mailbox itself with `requestHeaderModifier`, so one imap-mcp instance serves every mailbox and each agent only knows its own route's key. See [request-credentials.md](../request-credentials.md#agentgateway).
+
 ## Limits of this example
 
 - One gateway listener, plain HTTP on loopback. There is no TLS between your agents and the gateway; add a proxy or keep the agents on the same host or Docker network.

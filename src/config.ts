@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 
 export type AccessMode = 'readonly' | 'drafts';
 export type TlsMode = 'implicit' | 'starttls';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+export type CredentialsSource = 'config' | 'request';
 
 export const READ_TOOLS = [
   'mail_list_folders',
@@ -17,13 +19,24 @@ export type ToolName = (typeof ALL_TOOLS)[number];
 
 export interface Config {
   imap: {
-    host: string;
+    /** `config`: one mailbox from this configuration. `request`: the mailbox comes in request headers. */
+    credentialsSource: CredentialsSource;
+    /** Set only when credentialsSource is `config`. */
+    host: string | undefined;
+    /** Port of the configured mailbox (unused in request mode: the request or the TLS mode decides). */
     port: number;
+    /** TLS mode of the configured mailbox, or the default for request mailboxes. */
     tlsMode: TlsMode;
-    user: string;
-    password: string;
+    user: string | undefined;
+    password: string | undefined;
     caFile: string | undefined;
     servername: string | undefined;
+    /** Request mode: host names or `*.domain` patterns a request may name. */
+    allowedHosts: string[];
+    /** Request mode: ports a request may name. */
+    allowedPorts: number[];
+    /** Request mode: allow hosts that resolve to private, loopback or link-local addresses. */
+    allowPrivateAddresses: boolean;
   };
   mail: {
     accessMode: AccessMode;
@@ -146,14 +159,58 @@ export function loadConfig(env: Env = process.env, argv: string[] = process.argv
   const transport: 'http' | 'stdio' = argv.includes('--stdio') ? 'stdio' : 'http';
 
   // IMAP connection
-  const imapHost = str('IMAP_HOST');
-  if (!imapHost) problems.push('IMAP_HOST is required');
+  const credentialsSource = oneOf<CredentialsSource>(
+    'IMAP_CREDENTIALS_SOURCE',
+    ['config', 'request'],
+    'config',
+  );
+  const fromRequest = credentialsSource === 'request';
   const tlsMode = oneOf<TlsMode>('IMAP_TLS_MODE', ['implicit', 'starttls'], 'implicit');
   const imapPort = int('IMAP_PORT', tlsMode === 'implicit' ? 993 : 143, 1, 65535);
+  const imapHost = str('IMAP_HOST');
   const imapUser = str('IMAP_USER');
-  if (!imapUser) problems.push('IMAP_USER is required');
   const imapPassword = secret('IMAP_PASSWORD');
-  if (!imapPassword) problems.push('IMAP_PASSWORD or IMAP_PASSWORD_FILE is required');
+  let allowedImapHosts: string[] = [];
+  let allowedImapPorts: number[] = [];
+  if (fromRequest) {
+    // A configured mailbox and request mailboxes are mutually exclusive, so nothing is silently ignored.
+    for (const name of [
+      'IMAP_HOST',
+      'IMAP_USER',
+      'IMAP_PORT',
+      'IMAP_TLS_SERVERNAME',
+      'MAIL_FROM_ADDRESS',
+      'MAIL_SENDER_ALIASES',
+    ]) {
+      if (str(name) !== undefined)
+        problems.push(`${name} is not used when IMAP_CREDENTIALS_SOURCE=request; remove it`);
+    }
+    if (imapPassword !== undefined) {
+      problems.push('IMAP_PASSWORD is not used when IMAP_CREDENTIALS_SOURCE=request; remove it');
+    }
+    if (transport === 'stdio') problems.push('IMAP_CREDENTIALS_SOURCE=request is not available with --stdio');
+    allowedImapHosts = (list('IMAP_ALLOWED_HOSTS') ?? []).map((h) => h.toLowerCase().replace(/\.$/, ''));
+    if (allowedImapHosts.length === 0) {
+      problems.push('IMAP_ALLOWED_HOSTS is required when IMAP_CREDENTIALS_SOURCE=request');
+    } else if (allowedImapHosts.some((h) => !isHostPattern(h))) {
+      problems.push(
+        'IMAP_ALLOWED_HOSTS entries must be host names, IP addresses or *.domain patterns (a lone "*" is not allowed)',
+      );
+    }
+    const ports = list('IMAP_ALLOWED_PORTS') ?? ['993', '143'];
+    allowedImapPorts = ports.map(Number);
+    if (ports.some((p) => !/^\d{1,5}$/.test(p) || Number(p) < 1 || Number(p) > 65535)) {
+      problems.push('IMAP_ALLOWED_PORTS must be a comma-separated list of ports');
+    }
+  } else {
+    if (!imapHost) problems.push('IMAP_HOST is required');
+    if (!imapUser) problems.push('IMAP_USER is required');
+    if (!imapPassword) problems.push('IMAP_PASSWORD or IMAP_PASSWORD_FILE is required');
+    for (const name of ['IMAP_ALLOWED_HOSTS', 'IMAP_ALLOWED_PORTS', 'IMAP_ALLOW_PRIVATE_ADDRESSES']) {
+      if (str(name) !== undefined) problems.push(`${name} applies only when IMAP_CREDENTIALS_SOURCE=request`);
+    }
+  }
+  const allowPrivateAddresses = oneOf('IMAP_ALLOW_PRIVATE_ADDRESSES', ['true', 'false'], 'false') === 'true';
   const caFile = str('IMAP_TLS_CA_FILE');
   if (caFile !== undefined) {
     try {
@@ -188,7 +245,7 @@ export function loadConfig(env: Env = process.env, argv: string[] = process.argv
   if (senderAliases.some((a) => !isPlainEmail(a))) {
     problems.push('MAIL_SENDER_ALIASES contains an invalid email address');
   }
-  if (accessMode === 'drafts' && fromAddress === undefined) {
+  if (accessMode === 'drafts' && fromAddress === undefined && !fromRequest) {
     problems.push('MAIL_FROM_ADDRESS is required when MAIL_ACCESS_MODE=drafts');
   }
   const draftsFolder = str('IMAP_DRAFTS_FOLDER');
@@ -277,19 +334,35 @@ export function loadConfig(env: Env = process.env, argv: string[] = process.argv
 
   return {
     imap: {
-      host: imapHost!,
+      credentialsSource,
+      host: fromRequest ? undefined : imapHost,
       port: imapPort,
       tlsMode,
-      user: imapUser!,
-      password: imapPassword!,
+      user: fromRequest ? undefined : imapUser,
+      password: fromRequest ? undefined : imapPassword,
       caFile,
-      servername: str('IMAP_TLS_SERVERNAME'),
+      servername: fromRequest ? undefined : str('IMAP_TLS_SERVERNAME'),
+      allowedHosts: allowedImapHosts,
+      allowedPorts: allowedImapPorts,
+      allowPrivateAddresses,
     },
     mail: { accessMode, allowedFolders, draftsFolder, fromAddress, fromName, senderAliases },
     mcp: { authToken, allowedOrigins, allowedHosts, allowedTools },
     limits,
     server,
   };
+}
+
+/** Host name, IP address, or `*.domain` suffix pattern (lower case). */
+export function isHostPattern(value: string): boolean {
+  if (isIP(value)) return true;
+  const host = value.startsWith('*.') ? value.slice(2) : value;
+  const labels = host.split('.');
+  return (
+    host.length <= 253 &&
+    labels.length >= (value.startsWith('*.') ? 2 : 1) &&
+    labels.every((l) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))
+  );
 }
 
 /** Serialized origin of an http(s) URL, or null. Used to validate MCP_ALLOWED_ORIGINS. */

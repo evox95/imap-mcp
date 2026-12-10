@@ -3,10 +3,15 @@ import { ImapFlow, type ImapFlowOptions } from 'imapflow';
 import type { Config } from '../config.js';
 import { toToolError } from '../errors.js';
 import { VERSION } from '../version.js';
+import type { Mailbox } from './mailbox.js';
 
 const LOGOUT_GRACE_MS = 2_000;
 
-export type ImapSessionFactory = <T>(signal: AbortSignal, fn: (client: ImapFlow) => Promise<T>) => Promise<T>;
+export type ImapSessionFactory = <T>(
+  signal: AbortSignal,
+  mailbox: Mailbox,
+  fn: (client: ImapFlow) => Promise<T>,
+) => Promise<T>;
 
 /**
  * Returns a function that runs `fn` on a fresh, authenticated IMAP connection
@@ -18,14 +23,7 @@ export function createSessionFactory(config: Config): ImapSessionFactory {
   const ca = config.imap.caFile ? readFileSync(config.imap.caFile) : undefined;
   // An oversized literal fails the connection instead of being buffered.
   const maxLiteralSize = config.limits.maxMessageBytes + 64 * 1024;
-  const options: ImapFlowOptions = {
-    host: config.imap.host,
-    port: config.imap.port,
-    secure: config.imap.tlsMode === 'implicit',
-    doSTARTTLS: config.imap.tlsMode === 'starttls' ? true : undefined,
-    servername: config.imap.servername,
-    auth: { user: config.imap.user, pass: config.imap.password },
-    tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2', ...(ca ? { ca } : {}) },
+  const base: ImapFlowOptions = {
     clientInfo: { name: 'imap-mcp', version: VERSION },
     // Never log raw IMAP traffic: it contains credentials and message content.
     logger: false,
@@ -40,9 +38,19 @@ export function createSessionFactory(config: Config): ImapSessionFactory {
     maxLockHoldTime: false,
   };
 
-  return async (signal, fn) => {
+  return async (signal, mailbox, fn) => {
     if (signal.aborted) throw signal.reason;
-    const client = new ImapFlow(options);
+    const client = new ImapFlow({
+      ...base,
+      host: mailbox.connectHost ?? mailbox.host,
+      port: mailbox.port,
+      secure: mailbox.tlsMode === 'implicit',
+      doSTARTTLS: mailbox.tlsMode === 'starttls' ? true : undefined,
+      // The certificate is checked against this name, also when connecting to a resolved address.
+      servername: mailbox.servername,
+      auth: { user: mailbox.user, pass: mailbox.password },
+      tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2', ...(ca ? { ca } : {}) },
+    });
     // ImapFlow emits 'error' for socket-level failures; without a listener the
     // process would crash. The failure also rejects the pending command.
     client.on('error', () => {});

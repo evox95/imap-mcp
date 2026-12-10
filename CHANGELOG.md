@@ -4,6 +4,15 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- Request mode (`IMAP_CREDENTIALS_SOURCE=request`): one instance serves many mailboxes, with the mailbox sent in `X-IMAP-*` headers by n8n (Multiple Headers Auth) or agentgateway (`requestHeaderModifier`). Protected by `IMAP_ALLOWED_HOSTS`, `IMAP_ALLOWED_PORTS`, and refusal of private addresses. Default behavior is unchanged.
+- Logs carry a short `account` id per mailbox.
+
+### Changed
+
+- The draft rate limit counts per mailbox.
+
 ## [0.1.0] - 2026-12-08
 
 First public release.

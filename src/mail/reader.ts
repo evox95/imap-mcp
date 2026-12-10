@@ -104,20 +104,28 @@ export class MailReader {
       cursor?: string | undefined;
       unread_only?: boolean | undefined;
     },
+    scope = '',
   ): Promise<ListResult> {
-    return this.search(client, {
-      folder: args.folder,
-      limit: args.limit,
-      cursor: args.cursor,
-      unread_only: args.unread_only,
-    });
+    return this.search(
+      client,
+      { folder: args.folder, limit: args.limit, cursor: args.cursor, unread_only: args.unread_only },
+      scope,
+    );
   }
 
-  async search(client: ImapFlow, criteria: SearchCriteria): Promise<ListResult> {
+  /** `scope` identifies the mailbox, so a cursor from one mailbox is refused by another. */
+  async search(client: ImapFlow, criteria: SearchCriteria, scope = ''): Promise<ListResult> {
     const limit = this.limit(criteria.limit);
     const query = buildSearchQuery(criteria);
     const path = await resolveFolder(client, this.policy, criteria.folder);
-    const qHash = hashQuery({ ...criteria, folder: path, limit: undefined, cursor: undefined });
+    const qHash = hashQuery({
+      ...criteria,
+      folder: path,
+      // Omitted when empty, so config-mode cursors keep their previous form.
+      ...(scope ? { scope } : {}),
+      limit: undefined,
+      cursor: undefined,
+    });
     const lock = await client.getMailboxLock(path, { readOnly: true });
     try {
       const uidValidity = currentUidValidity(client);

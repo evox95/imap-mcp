@@ -9,6 +9,7 @@ const LEVELS: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error:
  */
 const ALLOWED_FIELDS = new Set([
   'request_id',
+  'account',
   'tool',
   'duration_ms',
   'status',

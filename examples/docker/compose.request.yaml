@@ -1,0 +1,41 @@
+# imap-mcp in request mode: one instance, mailboxes chosen per request by the
+# X-IMAP-* headers that n8n or a gateway sends. See docs/request-credentials.md.
+#
+#   mkdir -p secrets && openssl rand -hex 32 > secrets/mcp_auth_token
+#   sudo chown 1000:1000 secrets/* && chmod 400 secrets/*
+#   docker compose -f compose.request.yaml up -d
+services:
+  imap-mcp:
+    image: ghcr.io/evox95/imap-mcp:latest # pin a version that includes request mode
+    container_name: imap-mcp
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: '1000:1000'
+    mem_limit: 256m
+    environment:
+      IMAP_CREDENTIALS_SOURCE: request
+      # Mail hosts a request may name. Required. Exact names or *.domain patterns.
+      IMAP_ALLOWED_HOSTS: '*.example-hosting.com,imap.example.com'
+      IMAP_ALLOWED_PORTS: '993,143'
+      MCP_AUTH_TOKEN_FILE: /run/secrets/mcp_auth_token
+      MAIL_ACCESS_MODE: drafts
+      IMAP_ALLOWED_FOLDERS: INBOX
+      MCP_ALLOWED_HOSTS: imap-mcp,localhost,127.0.0.1
+      LOG_LEVEL: info
+    secrets: [mcp_auth_token]
+    ports:
+      - '127.0.0.1:3005:3005'
+    # To reach it from n8n, join n8n's Docker network:
+    # networks: [n8n]
+
+secrets:
+  mcp_auth_token:
+    file: ./secrets/mcp_auth_token
+# networks:
+#   n8n:
+#     external: true
+#     name: n8n_default
