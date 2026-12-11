@@ -73,7 +73,7 @@ They work with `docker logs`, Grafana Loki, and other collectors. Set `LOG_LEVEL
 
 ## Updating
 
-Images are tagged with the exact version (`0.1.0`) and the minor line (`0.1`). Pin the exact version, or a digest, in production.
+Images are tagged with the exact version (for example `0.2.0`), the minor line (`0.2`), and `latest`. Pin the exact version, or a digest, in production.
 
 1. Read the [CHANGELOG](../CHANGELOG.md) for the new version, especially any configuration changes.
 2. Change the image tag in `compose.yaml`.
@@ -94,7 +94,7 @@ To roll back, set the previous tag and run the same commands.
 Release images include an SBOM and a build provenance attestation. With the GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/evox95/imap-mcp:0.1.0 --owner evox95
+gh attestation verify oci://ghcr.io/evox95/imap-mcp:0.2.0 --owner evox95
 ```
 
 ## Shutdown behavior

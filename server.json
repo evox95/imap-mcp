@@ -3,7 +3,7 @@
   "name": "io.github.evox95/imap-mcp",
   "title": "IMAP mailbox (read and drafts)",
   "description": "Search and read one IMAP mailbox, optionally save drafts. Never sends email.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "repository": {
     "url": "https://github.com/evox95/imap-mcp",
     "source": "github"
@@ -12,7 +12,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/evox95/imap-mcp:0.1.0",
+      "identifier": "ghcr.io/evox95/imap-mcp:0.2.0",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "--stdio" }],
       "environmentVariables": [

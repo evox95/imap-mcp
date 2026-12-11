@@ -6,7 +6,7 @@
 #   docker compose -f compose.request.yaml up -d
 services:
   imap-mcp:
-    image: ghcr.io/evox95/imap-mcp:latest # pin a version that includes request mode
+    image: ghcr.io/evox95/imap-mcp:0.2.0
     container_name: imap-mcp
     restart: unless-stopped
     init: true

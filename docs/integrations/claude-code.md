@@ -63,7 +63,7 @@ claude mcp add --env IMAP_HOST=imap.example.com --env IMAP_USER=assistant@exampl
   docker run -i --rm --read-only --cap-drop ALL \
   -e IMAP_HOST -e IMAP_USER -e IMAP_PASSWORD_FILE \
   -v "$HOME/.config/imap-mcp/imap_password:/run/secrets/imap_password:ro" \
-  ghcr.io/evox95/imap-mcp:0.1.0 --stdio
+  ghcr.io/evox95/imap-mcp:0.2.0 --stdio
 ```
 
 The stdio form follows the documented `claude mcp add` syntax; it wasn't run as part of the v0.1.0 tests.

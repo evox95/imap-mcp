@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how imap-mcp is built and why, as of v0.1.0. It is for
+This document describes how imap-mcp is built and why, as of v0.2.0. It is for
 contributors and for operators who want to understand the behavior behind the
 configuration. Setup and usage are in the [README](../README.md).
 
@@ -10,7 +10,7 @@ A small, self-hosted MCP server that gives AI agents controlled access to one
 existing IMAP mailbox: list, search and read messages, and optionally save
 drafts. It never sends mail. IMAP credentials stay on the server.
 
-## Scope of v0.1.0
+## Scope
 
 In scope:
 

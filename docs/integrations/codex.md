@@ -38,7 +38,7 @@ Use the gateway route as `url` and put the gateway client key in the environment
 command = "docker"
 args = ["run", "-i", "--rm", "--read-only", "--cap-drop", "ALL",
         "-e", "IMAP_HOST", "-e", "IMAP_USER", "-e", "IMAP_PASSWORD",
-        "ghcr.io/evox95/imap-mcp:0.1.0", "--stdio"]
+        "ghcr.io/evox95/imap-mcp:0.2.0", "--stdio"]
 env_vars = ["IMAP_HOST", "IMAP_USER", "IMAP_PASSWORD"]
 ```
 

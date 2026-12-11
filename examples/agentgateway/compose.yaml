@@ -14,7 +14,7 @@ name: imap-mcp-gateway
 
 services:
   imap-mcp:
-    image: ghcr.io/evox95/imap-mcp:0.1.0
+    image: ghcr.io/evox95/imap-mcp:0.2.0
     restart: unless-stopped
     init: true
     read_only: true

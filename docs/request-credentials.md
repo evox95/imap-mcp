@@ -21,8 +21,7 @@ Choose `config` for sensitive mailboxes and when few people manage them. Choose 
 ```yaml
 services:
   imap-mcp:
-    # Request mode is in releases after 0.1.0; see CHANGELOG.md.
-    image: ghcr.io/evox95/imap-mcp:<version>
+    image: ghcr.io/evox95/imap-mcp:0.2.0 # request mode needs 0.2.0 or later
     environment:
       IMAP_CREDENTIALS_SOURCE: request
       # Hosts a request may name: exact names or *.domain patterns. Required.

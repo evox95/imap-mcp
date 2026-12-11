@@ -1,6 +1,6 @@
 {
   "name": "@bestcoding/imap-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Self-hosted MCP server that gives AI agents controlled, read-first access to an IMAP mailbox, with optional draft creation and no sending.",
   "license": "MIT",
   "author": "BESTCODING (https://bestcoding.net)",

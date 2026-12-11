@@ -59,6 +59,12 @@ Repository settings:
 
 The release workflow hasn't run yet; the first run is its test. If the SBOM export step fails, the image is already pushed: fix the step and create the GitHub release manually.
 
+## Later releases
+
+1. Update `version` in `package.json` (`npm version X.Y.Z --no-git-tag-version`), the `CHANGELOG.md` section, and `version` plus the image tag in `server.json`. Update image tags in `compose.yaml` and the examples.
+2. Commit, push `main`, wait for CI, then tag `vX.Y.Z` and push the tag.
+3. After the release workflow passes, publish the registry entry again: `mcp-publisher publish server.json`.
+
 ## 4. Official MCP Registry
 
 The registry is in preview. `server.json` in the repository root describes the OCI package, and the image carries the matching label `io.modelcontextprotocol.server.name="io.github.evox95/imap-mcp"`. The registry lists the image with the stdio transport, because a remote entry must be publicly reachable and imap-mcp is self-hosted.

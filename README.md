@@ -4,7 +4,7 @@ A small, self-hosted [Model Context Protocol](https://modelcontextprotocol.io/) 
 
 It works with any MCP client that supports Streamable HTTP or stdio, including n8n, Claude Code, OpenAI Codex, agentgateway, and MCP Inspector.
 
-> **Status:** v0.1.0, first public release. Tested against Dovecot 2.4 (see [What has been tested](#what-has-been-tested)). Review the [security model](#security) before you connect a real mailbox.
+> **Status:** v0.2.0. Tested against Dovecot 2.4 (see [What has been tested](#what-has-been-tested)). Review the [security model](#security) before you connect a real mailbox.
 
 ## Why
 
@@ -47,7 +47,7 @@ You need Docker with Compose, an IMAP account, and the ability to keep a secret 
 
    ```sh
    mkdir imap-mcp && cd imap-mcp
-   curl -fsSLO https://raw.githubusercontent.com/evox95/imap-mcp/v0.1.0/compose.yaml
+   curl -fsSLO https://raw.githubusercontent.com/evox95/imap-mcp/v0.2.0/compose.yaml
    ```
 
 2. Create the secrets. The container runs as UID 1000, so it must be able to read them:
@@ -189,7 +189,7 @@ For a local client that starts the server itself, run it with `--stdio`. stdio h
 ```sh
 docker run -i --rm --read-only --cap-drop ALL \
   -e IMAP_HOST -e IMAP_USER -e IMAP_PASSWORD \
-  ghcr.io/evox95/imap-mcp:0.1.0 --stdio
+  ghcr.io/evox95/imap-mcp:0.2.0 --stdio
 ```
 
 ## Security
@@ -207,7 +207,7 @@ Read the [threat model](docs/threat-model.md) for the risks that remain. To repo
 
 - In config mode, one mailbox per instance: run one container per mailbox, or use request mode.
 - Search behavior depends on the IMAP server. Matching rules, charset support, and full-text indexing differ; see [docs/search.md](docs/search.md). `has_attachments` is derived from the message structure and filtered after the IMAP search.
-- No attachment download, draft editing, flag changes, sending, or OAuth2 for IMAP in v0.1.0.
+- No attachment download, draft editing, flag changes, sending, or OAuth2 for IMAP in v0.2.0.
 - Servers without UIDPLUS don't return a UID for new drafts, so `uid` is `null`.
 - Draft idempotency doesn't guarantee exactly-once delivery. It can't detect a draft that a person deleted between two attempts. See [docs/architecture.md](docs/architecture.md#key-decisions).
 - The draft rate limit is kept in memory and resets on restart.
@@ -217,9 +217,10 @@ Read the [threat model](docs/threat-model.md) for the risks that remain. To repo
 
 Automated tests run against Dovecot 2.4.5 in Docker with synthetic messages: unit tests, IMAP integration tests, MCP protocol tests over Streamable HTTP, and an end-to-end test of the Docker image with the MCP SDK client and MCP Inspector 2.18.0.
 
-Manual checks for v0.1.0:
+Manual checks:
 
 - Claude Code 2.1.282 listed and called the tools over Streamable HTTP.
+- Request mode (v0.2.0): n8n 3.5.4 used two mailboxes through one instance with Multiple Headers Auth credentials, and agentgateway 1.8.1 injected a mailbox into a route.
 - Codex CLI 0.170.0 accepted and listed the server configuration. A model-driven tool call through Codex wasn't run.
 - Drafts created by imap-mcp appeared in the Drafts folder of Roundcube 1.7.7, were recognized as drafts, and opened in the composer with recipients, subject, and quote. When a draft is edited, the mail client may replace the From address with its own configured identity, so set `MAIL_FROM_ADDRESS` to the identity the account uses.
 
